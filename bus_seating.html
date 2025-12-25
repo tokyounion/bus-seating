@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>バス座席表ジェネレーター</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 20px;
+      line-height: 1.5;
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 0.5rem; }
+    h2 { font-size: 1.1rem; margin-top: 1.2rem; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1rem;
+      padding: 1rem;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+    }
+    .controls > div { min-width: 220px; }
+    label { display: block; font-size: 0.9rem; margin-bottom: 0.25rem; }
+    input[type="number"], select, input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 6px 8px;
+      font-size: 0.95rem;
+    }
+    button {
+      padding: 8px 12px;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    table {
+      border-collapse: collapse;
+      margin-bottom: 1rem;
+      width: 100%;
+      max-width: 980px;
+    }
+    th, td {
+      border: 1px solid #ccc;
+      padding: 6px 6px;
+      text-align: center;
+      font-size: 0.82rem;
+      min-width: 70px;
+      vertical-align: middle;
+    }
+    th { background: #f5f5f5; }
+    .passenger-table { max-width: 980px; }
+    .day-block { margin-top: 1.5rem; padding-top: 1rem; border-top: 2px solid #999; }
+    .seat-empty { color: #999; font-style: italic; }
+    .note { font-size: 0.85rem; color: #555; }
+    .checkbox-cell { text-align: center; }
+    .front-label { font-size: 0.8rem; color: #777; margin-top: 0.25rem; }
+    .crew-seat { background: #eef7ff; font-weight: bold; font-size: 0.78rem; }
+  </style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="バス座席表">
+<link rel="apple-touch-icon" href="icon.svg">
+</head>
+
+<body>
+  <h1>バス座席表ジェネレーター</h1>
+
+  <p class="note">
+    ・4席×11列または12列（A・B / C・D）を想定。<br/>
+    ・<b>1C・1Dは常に添乗員／ガイド用</b>（お客様は使いません）。<br/>
+    ・<b>1A・1Bは「緊急用で空席」or「お客様利用可」</b>を選択可能。<br/>
+    ・代表者単位で入力し、座席表には<b>「代表者名（人数名）」</b>で表示。<br/>
+    ・人数(1〜4)は同一列内に固定：
+      1名＝Aのみ(隣Bは空席) or Dのみ(隣Cは空席)／
+      2名＝AB or CD／
+      3名＝ABC or BCD（残り1席は空席）／
+      4名＝ABCD。<br/>
+    ・ローテーションは「お客様が座っている列のみ」を対象にブロック回転。<br/>
+    ・2日目以降：<br/>
+    　(1) 空列は列ごと前詰め（後ろの列を前へスライド）<br/>
+    　(2) CD側に穴があれば後ろCDを前へスライド（ABが埋まっていてもOK）<br/>
+    　(3) AB側に穴があれば後ろABを前へスライド（CDが埋まっていてもOK）<br/>
+    ・ただし <b>3人(ABC/BCD)・4人(ABCD)は絶対に崩さない</b>（左右またぎ列は(2)(3)の対象外）
+  </p>
+
+  <div class="controls">
+    <div>
+      <label for="rowsSelect">列数</label>
+      <select id="rowsSelect">
+        <option value="11">11列（44席）</option>
+        <option value="12" selected>12列（48席）</option>
+      </select>
+    </div>
+
+    <div>
+      <label for="use1ABSelect">1A・1Bの扱い</label>
+      <select id="use1ABSelect">
+        <option value="reserve" selected>緊急用として空席にする</option>
+        <option value="use">お客様も使用可</option>
+      </select>
+      <div class="front-label">※1C・1Dは常に添乗員／ガイド用（固定）</div>
+    </div>
+
+    <div>
+      <label for="daysInput">日数</label>
+      <input id="daysInput" type="number" value="3" min="1" max="30" />
+    </div>
+
+    <div>
+      <label for="frontRowsInput">前方固定したい列数（足の悪い方用）</label>
+      <input id="frontRowsInput" type="number" value="3" min="0" max="12" />
+      <div class="front-label">
+        ※お客様が座れる先頭列から数えます（1A/Bを使う場合は1列目から、使わない場合は2列目から）。
+      </div>
+    </div>
+
+    <div>
+      <label>&nbsp;</label>
+      <button id="addPassengerBtn" type="button">代表者を1行追加</button>
+    </div>
+
+    <div>
+      <label>&nbsp;</label>
+      <button id="generateBtn" type="button">座席表を作成</button>
+    </div>
+  </div>
+
+  <h2>代表者リスト</h2>
+  <p class="note">
+    ・「人数」は<b>同一列内で並びで座りたい人数</b>（最大4）。<br/>
+    ・「グループ分け」は任意（同ラベルは近くに配置されやすい）。<br/>
+    ・「足が悪い」は前方固定枠に優先配置（その列はローテーション対象外）。
+  </p>
+
+  <table class="passenger-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>代表者名</th>
+        <th>人数（1〜4）</th>
+        <th>グループ分け</th>
+        <th>足が悪い</th>
+        <th>削除</th>
+      </tr>
+    </thead>
+    <tbody id="passengerTbody"></tbody>
+  </table>
+
+  <div id="result"></div>
+
+  <script>
+    const passengerTbody = document.getElementById('passengerTbody');
+    const addPassengerBtn = document.getElementById('addPassengerBtn');
+    const generateBtn = document.getElementById('generateBtn');
+    const resultDiv = document.getElementById('result');
+
+    function addPassengerRow(name = '', size = 2, group = '', needsFront = false) {
+      const row = document.createElement('tr');
+
+      const idxCell = document.createElement('td');
+      idxCell.textContent = passengerTbody.children.length + 1;
+
+      const nameCell = document.createElement('td');
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.value = name;
+      nameInput.placeholder = '佐藤様';
+      nameCell.appendChild(nameInput);
+
+      const sizeCell = document.createElement('td');
+      const sizeInput = document.createElement('input');
+      sizeInput.type = 'number';
+      sizeInput.min = '1';
+      sizeInput.max = '4';
+      sizeInput.value = String(size);
+      sizeCell.appendChild(sizeInput);
+
+      const groupCell = document.createElement('td');
+      const groupInput = document.createElement('input');
+      groupInput.type = 'text';
+      groupInput.value = group;
+      groupInput.placeholder = 'A / B / 友人グループ など';
+      groupCell.appendChild(groupInput);
+
+      const frontCell = document.createElement('td');
+      frontCell.className = 'checkbox-cell';
+      const frontInput = document.createElement('input');
+      frontInput.type = 'checkbox';
+      frontInput.checked = Boolean(needsFront);
+      frontCell.appendChild(frontInput);
+
+      const deleteCell = document.createElement('td');
+      const deleteBtn = document.createElement('button');
+      deleteBtn.textContent = '削除';
+      deleteBtn.type = 'button';
+      deleteBtn.onclick = () => {
+        row.remove();
+        renumberPassengerRows();
+      };
+      deleteCell.appendChild(deleteBtn);
+
+      row.appendChild(idxCell);
+      row.appendChild(nameCell);
+      row.appendChild(sizeCell);
+      row.appendChild(groupCell);
+      row.appendChild(frontCell);
+      row.appendChild(deleteCell);
+
+      passengerTbody.appendChild(row);
+    }
+
+    function renumberPassengerRows() {
+      Array.from(passengerTbody.children).forEach((tr, idx) => {
+        tr.children[0].textContent = String(idx + 1);
+      });
+    }
+
+    for (let i = 0; i < 8; i++) addPassengerRow();
+    addPassengerBtn.addEventListener('click', () => addPassengerRow());
+
+    const isPassenger = (st) => st && typeof st === 'object' && st.label;
+
+    function getUnitsFromTable() {
+      const rows = Array.from(passengerTbody.children);
+      const units = [];
+      for (const tr of rows) {
+        const repName = tr.children[1].querySelector('input')?.value?.trim() ?? '';
+        let size = parseInt(tr.children[2].querySelector('input')?.value ?? '0', 10);
+        const group = tr.children[3].querySelector('input')?.value?.trim() ?? '';
+        const needsFront = Boolean(tr.children[4].querySelector('input[type="checkbox"]')?.checked);
+
+        if (!repName) continue;
+        if (!Number.isFinite(size) || size < 1) size = 1;
+        if (size > 4) size = 4;
+
+        units.push({ repName, size, group, needsFront });
+      }
+      return units;
+    }
+
+    function sortUnits(units) {
+      return units.slice().sort((a, b) => {
+        const ga = a.group || '';
+        const gb = b.group || '';
+        if (ga !== gb) return ga.localeCompare(gb, 'ja');
+        return a.repName.localeCompare(b.repName, 'ja');
+      });
+    }
+
+    function initSeatStatus(rowsCount, use1AB) {
+      const totalSeats = rowsCount * 4;
+      const status = new Array(totalSeats).fill('empty');
+
+      status[2] = 'crew';
+      status[3] = 'crew';
+
+      if (!use1AB) {
+        status[0] = 'forbidden';
+        status[1] = 'forbidden';
+      }
+      return status;
+    }
+
+    function getCustomerSeatIndices(rowsCount, status) {
+      const indices = [];
+      for (let i = 0; i < rowsCount * 4; i++) {
+        if (status[i] === 'empty') indices.push(i);
+      }
+      return indices;
+    }
+
+    function getFrontSeatSet(customerSeatIndices, frontRows) {
+      const frontSeatIndices = customerSeatIndices.slice(0, frontRows * 4);
+      return new Set(frontSeatIndices);
+    }
+
+    function placeUnits(units, status, rowsCount, allowedSeatSet) {
+      function seatIsUsable(idx) {
+        return allowedSeatSet.has(idx) && status[idx] === 'empty';
+      }
+      function blockSeat(idx) {
+        if (status[idx] === 'empty') status[idx] = 'blocked';
+      }
+
+      for (const unit of units) {
+        const size = unit.size;
+        const label = `${unit.repName}（${size}名）`;
+        let placed = false;
+
+        for (let r = 0; r < rowsCount && !placed; r++) {
+          const base = r * 4;
+          const A = base, B = base + 1, C = base + 2, D = base + 3;
+
+          if (size === 4) {
+            if (seatIsUsable(A) && seatIsUsable(B) && seatIsUsable(C) && seatIsUsable(D)) {
+              status[A] = { label }; status[B] = { label }; status[C] = { label }; status[D] = { label };
+              placed = true; break;
+            }
+          } else if (size === 3) {
+            if (seatIsUsable(A) && seatIsUsable(B) && seatIsUsable(C)) {
+              status[A] = { label }; status[B] = { label }; status[C] = { label };
+              blockSeat(D);
+              placed = true; break;
+            }
+            if (seatIsUsable(B) && seatIsUsable(C) && seatIsUsable(D)) {
+              status[B] = { label }; status[C] = { label }; status[D] = { label };
+              blockSeat(A);
+              placed = true; break;
+            }
+          } else if (size === 2) {
+            if (seatIsUsable(A) && seatIsUsable(B)) {
+              status[A] = { label }; status[B] = { label };
+              placed = true; break;
+            }
+            if (seatIsUsable(C) && seatIsUsable(D)) {
+              status[C] = { label }; status[D] = { label };
+              placed = true; break;
+            }
+          } else if (size === 1) {
+            if (seatIsUsable(A) && seatIsUsable(B)) {
+              status[A] = { label };
+              blockSeat(B);
+              placed = true; break;
+            }
+            if (seatIsUsable(D) && seatIsUsable(C)) {
+              status[D] = { label };
+              blockSeat(C);
+              placed = true; break;
+            }
+          }
+        }
+
+        if (!placed) return false;
+      }
+      return true;
+    }
+
+    function compactPassengerRows(statusDay, rowsCount, fixedRowSet) {
+      function rowHasPassenger(r) {
+        for (let s = 0; s < 4; s++) {
+          const st = statusDay[r * 4 + s];
+          if (isPassenger(st)) return true;
+        }
+        return false;
+      }
+      function getRowPayload(r) {
+        const base = r * 4;
+        return [ statusDay[base], statusDay[base + 1], statusDay[base + 2], statusDay[base + 3] ];
+      }
+
+      const payloads = [];
+      for (let r = 0; r < rowsCount; r++) {
+        if (fixedRowSet.has(r)) continue;
+        if (rowHasPassenger(r)) payloads.push(getRowPayload(r));
+      }
+
+      for (let r = 0; r < rowsCount; r++) {
+        if (fixedRowSet.has(r)) continue;
+        const base = r * 4;
+        for (let s = 0; s < 4; s++) {
+          const idx = base + s;
+          if (statusDay[idx] === 'crew' || statusDay[idx] === 'forbidden') continue;
+          statusDay[idx] = 'empty';
+        }
+      }
+
+      const destinations = [];
+      for (let r = 0; r < rowsCount; r++) {
+        if (fixedRowSet.has(r)) continue;
+        destinations.push(r);
+      }
+
+      for (let i = 0; i < payloads.length && i < destinations.length; i++) {
+        const destRow = destinations[i];
+        const base = destRow * 4;
+        const p = payloads[i];
+        for (let s = 0; s < 4; s++) {
+          const idx = base + s;
+          if (statusDay[idx] === 'crew' || statusDay[idx] === 'forbidden') continue;
+          statusDay[idx] = p[s] ?? 'empty';
+        }
+      }
+
+      return statusDay;
+    }
+
+    // ★追加ルール：3人ABC/BCD・4人ABCD（左右またぎ列）は “絶対に動かさない”
+    // side: 'AB' or 'CD'
+    function compactSideLane(statusDay, rowsCount, fixedRowSet, startRow, side) {
+      function rowCrossesSides(r) {
+        const base = r * 4;
+        const A = statusDay[base], B = statusDay[base + 1], C = statusDay[base + 2], D = statusDay[base + 3];
+        const leftHas = isPassenger(A) || isPassenger(B);
+        const rightHas = isPassenger(C) || isPassenger(D);
+        return leftHas && rightHas; // 3人/4人の列はここに該当
+      }
+
+      function getPair(r) {
+        const base = r * 4;
+        if (side === 'AB') return [statusDay[base], statusDay[base + 1]];
+        return [statusDay[base + 2], statusDay[base + 3]]; // CD
+      }
+      function setPair(r, pair) {
+        const base = r * 4;
+        if (side === 'AB') {
+          statusDay[base] = pair[0] ?? 'empty';
+          statusDay[base + 1] = pair[1] ?? 'empty';
+        } else {
+          statusDay[base + 2] = pair[0] ?? 'empty';
+          statusDay[base + 3] = pair[1] ?? 'empty';
+        }
+      }
+      function clearPair(r) {
+        const base = r * 4;
+        if (side === 'AB') {
+          statusDay[base] = 'empty';
+          statusDay[base + 1] = 'empty';
+        } else {
+          statusDay[base + 2] = 'empty';
+          statusDay[base + 3] = 'empty';
+        }
+      }
+      function pairHasPassenger(pair) {
+        return isPassenger(pair[0]) || isPassenger(pair[1]);
+      }
+
+      // 対象列：固定列除外、startRow以降、かつ「左右またぎ列」は除外（= 3人/4人を守る）
+      const rows = [];
+      for (let r = startRow; r < rowsCount; r++) {
+        if (fixedRowSet.has(r)) continue;
+        if (rowCrossesSides(r)) continue; // ★これが追加ルール
+        rows.push(r);
+      }
+
+      const payloads = [];
+      for (const r of rows) {
+        const pair = getPair(r);
+        if (pairHasPassenger(pair)) payloads.push(pair);
+      }
+
+      for (const r of rows) clearPair(r);
+
+      for (let i = 0; i < payloads.length && i < rows.length; i++) {
+        setPair(rows[i], payloads[i]);
+      }
+
+      return statusDay;
+    }
+
+    function renderDayTable(status, rowsCount) {
+      const table = document.createElement('table');
+
+      const headerRow = document.createElement('tr');
+      const thRow = document.createElement('th');
+      thRow.textContent = '列（前→後ろ）';
+      headerRow.appendChild(thRow);
+
+      for (const seat of ['A', 'B', 'C', 'D']) {
+        const th = document.createElement('th');
+        th.textContent = seat;
+        headerRow.appendChild(th);
+      }
+      table.appendChild(headerRow);
+
+      for (let r = 0; r < rowsCount; r++) {
+        const tr = document.createElement('tr');
+
+        const rowLabel = document.createElement('td');
+        rowLabel.textContent = `${r + 1}列目`;
+        tr.appendChild(rowLabel);
+
+        for (let s = 0; s < 4; s++) {
+          const td = document.createElement('td');
+          const idx = r * 4 + s;
+          const st = status[idx];
+
+          if (idx === 2 || idx === 3) {
+            td.textContent = '添乗員／ガイド';
+            td.className = 'crew-seat';
+          } else if (st === 'forbidden') {
+            td.innerHTML = '<span class="seat-empty">予備（使用しない）</span>';
+          } else if (st === 'empty' || st === 'blocked') {
+            td.innerHTML = '<span class="seat-empty">空席</span>';
+          } else if (st && st.label) {
+            td.textContent = st.label;
+          } else {
+            td.innerHTML = '<span class="seat-empty">空席</span>';
+          }
+
+          tr.appendChild(td);
+        }
+
+        table.appendChild(tr);
+      }
+
+      return table;
+    }
+
+    function generateSeating() {
+      const rowsCount = parseInt(document.getElementById('rowsSelect').value, 10);
+      const use1AB = document.getElementById('use1ABSelect').value === 'use';
+      let days = parseInt(document.getElementById('daysInput').value, 10);
+      let frontRowsInput = parseInt(document.getElementById('frontRowsInput').value, 10);
+
+      if (!Number.isFinite(days) || days < 1) {
+        alert('日数は1以上を入力してください。');
+        return;
+      }
+      if (!Number.isFinite(frontRowsInput) || frontRowsInput < 0) frontRowsInput = 0;
+
+      const unitsRaw = getUnitsFromTable();
+      if (unitsRaw.length === 0) {
+        alert('代表者を1名以上入力してください。');
+        return;
+      }
+
+      const unitsSorted = sortUnits(unitsRaw);
+      const frontUnits = unitsSorted.filter(u => u.needsFront);
+      const otherUnits = unitsSorted.filter(u => !u.needsFront);
+
+      resultDiv.innerHTML = '';
+
+      const baseStatus = initSeatStatus(rowsCount, use1AB);
+      const customerSeatIndices = getCustomerSeatIndices(rowsCount, baseStatus);
+
+      const passengerRowCount = use1AB ? rowsCount : (rowsCount - 1);
+      let frontRows = Math.min(frontRowsInput, passengerRowCount);
+
+      const frontSeatSet = getFrontSeatSet(customerSeatIndices, frontRows);
+      const allCustomerSeatSet = new Set(customerSeatIndices);
+
+      if (frontUnits.length > 0) {
+        const ok = placeUnits(frontUnits, baseStatus, rowsCount, frontSeatSet);
+        if (!ok) {
+          alert('前方固定（足の悪い方）を前方枠に収められませんでした。\n前方固定列数や人数構成を調整してください。');
+          return;
+        }
+      }
+      if (otherUnits.length > 0) {
+        const ok2 = placeUnits(otherUnits, baseStatus, rowsCount, allCustomerSeatSet);
+        if (!ok2) {
+          alert('1日目の座席配置に失敗しました。\n人数構成（特に1名・3名）と座席数のバランスをご確認ください。');
+          return;
+        }
+      }
+
+      const frontLabels = new Set(frontUnits.map(u => `${u.repName}（${u.size}名）`));
+
+      const fixedRowIndices = [];
+      const rotatableRowIndices = [];
+
+      for (let r = 0; r < rowsCount; r++) {
+        let hasPassenger = false;
+        let hasFrontPassenger = false;
+
+        for (let s = 0; s < 4; s++) {
+          const st = baseStatus[r * 4 + s];
+          if (isPassenger(st)) {
+            hasPassenger = true;
+            if (frontLabels.has(st.label)) hasFrontPassenger = true;
+          }
+        }
+
+        let isFixed = false;
+        if (r === 0) isFixed = true;
+        if (hasFrontPassenger) isFixed = true;
+        if (!hasPassenger) isFixed = true;
+
+        if (isFixed) fixedRowIndices.push(r);
+        else rotatableRowIndices.push(r);
+      }
+
+      rotatableRowIndices.sort((a, b) => a - b);
+      const m = rotatableRowIndices.length;
+      const g = m > 0 ? Math.min(days, m) : 0;
+
+      function buildDayStatus(dayIndex) {
+        const totalSeats = rowsCount * 4;
+        let statusDay = new Array(totalSeats);
+
+        for (const r of fixedRowIndices) {
+          for (let s = 0; s < 4; s++) {
+            statusDay[r * 4 + s] = baseStatus[r * 4 + s];
+          }
+        }
+        if (m === 0) return statusDay;
+
+        const rowsArr = rotatableRowIndices.slice();
+        const baseSize = Math.floor(m / g);
+        const extra = m % g;
+
+        const groups = [];
+        let ptr = 0;
+        for (let gi = 0; gi < g; gi++) {
+          const size = baseSize + (gi < extra ? 1 : 0);
+          groups.push(rowsArr.slice(ptr, ptr + size));
+          ptr += size;
+        }
+
+        const order = [];
+        for (let gi = 0; gi < g; gi++) order.push((gi + dayIndex) % g);
+
+        const rotatedRows = [];
+        for (const oi of order) rotatedRows.push(...groups[oi]);
+
+        for (let i = 0; i < m; i++) {
+          const destRow = rotatableRowIndices[i];
+          const srcRow = rotatedRows[i];
+          for (let s = 0; s < 4; s++) {
+            statusDay[destRow * 4 + s] = baseStatus[srcRow * 4 + s];
+          }
+        }
+
+        if (dayIndex > 0) {
+          const fixedSet = new Set(fixedRowIndices);
+
+          statusDay = compactPassengerRows(statusDay, rowsCount, fixedSet);
+          statusDay = compactSideLane(statusDay, rowsCount, fixedSet, 1, 'CD'); // 3/4人列は除外済み
+          statusDay = compactSideLane(statusDay, rowsCount, fixedSet, 1, 'AB'); // 3/4人列は除外済み
+        }
+
+        return statusDay;
+      }
+
+      for (let day = 0; day < days; day++) {
+        const dayBlock = document.createElement('div');
+        dayBlock.className = 'day-block';
+
+        const title = document.createElement('h2');
+        title.textContent = `${day + 1}日目の座席表`;
+        dayBlock.appendChild(title);
+
+        const status = buildDayStatus(day);
+        dayBlock.appendChild(renderDayTable(status, rowsCount));
+
+        const note = document.createElement('p');
+        note.className = 'note';
+        note.innerHTML =
+          '※ 上が前方（運転席側）です。' +
+          '1C・1Dは常に添乗員／ガイド用、1A・1Bは設定により「緊急用の空席」または「お客様用」。<br/>' +
+          '2日目以降： (1) 空列の前詰め（列ごと）→ (2) CD穴埋め → (3) AB穴埋め。' +
+          '<b>ただし3人(ABC/BCD)・4人(ABCD)は(2)(3)で絶対に動かしません。</b>';
+        dayBlock.appendChild(note);
+
+        resultDiv.appendChild(dayBlock);
+      }
+    }
+
+    generateBtn.addEventListener('click', generateSeating);
+  </script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js');
+    });
+  }
+</script>
+</body>
+</html>
